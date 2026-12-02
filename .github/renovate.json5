@@ -32,11 +32,21 @@
       pinDigests: true,
     },
     {
+      // Keep kind nodes on the minor used by repository CI.
+      matchDatasources: ['docker'],
+      matchPackageNames: ['kindest/node'],
+      matchUpdateTypes: ['major', 'minor'],
+      enabled: false,
+    },
+    {
       matchDatasources: ['kubernetes-api'],
       enabled: false,
     },
   ],
   kubernetes: {
-    managerFilePatterns: ['/^hack/local-dev/manifests/templates/etcd\\.sts\\.template\\.yaml$/'],
+    managerFilePatterns: [
+      '/^hack/local-dev/manifests/templates/etcd\\.sts\\.template\\.yaml$/',
+      '/^hack/local-dev/config/kind\\.cluster\\.config\\.template\\.yaml$/',
+    ],
   },
 }
