@@ -3,12 +3,12 @@
 
 #This ops pod is to be used as an ephemeral container while debugging etcd-wrapper
 
-FROM gcr.io/etcd-development/etcd:v3.5.27 as source-amd64
-FROM gcr.io/etcd-development/etcd:v3.5.27-arm64 as source-arm64
+FROM gcr.io/etcd-development/etcd:v3.5.27@sha256:8e402d61918b1d847c322c8eb11541884d76f3dbcc267afd98347493269bd007 AS source-amd64
+FROM gcr.io/etcd-development/etcd:v3.5.27-arm64@sha256:1bc60f1c602855f699d510f2f22398b1f675e065bda1f956b2e719e626270b94 AS source-arm64
 
-FROM source-$TARGETARCH as source
+FROM source-$TARGETARCH AS source
 
-FROM alpine:3.15.6
+FROM alpine:3.15.6@sha256:cf34c62ee8eb3fe8aa24c1fab45d7e9d12768d945c3f5a6fd6a63d901e898479
 
 WORKDIR /
 
