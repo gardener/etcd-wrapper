@@ -8,7 +8,7 @@ FROM gcr.io/etcd-development/etcd:v3.5.27-arm64@sha256:1bc60f1c602855f699d510f2f
 
 FROM source-$TARGETARCH AS source
 
-FROM alpine:3.15.6@sha256:cf34c62ee8eb3fe8aa24c1fab45d7e9d12768d945c3f5a6fd6a63d901e898479
+FROM alpine:3.15.11@sha256:19b4bcc4f60e99dd5ebdca0cbce22c503bbcff197549d7e19dab4f22254dc864
 
 WORKDIR /
 
