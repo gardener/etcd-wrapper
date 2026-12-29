@@ -12,7 +12,7 @@ GO_ADD_LICENSE             := $(TOOLS_BIN_DIR)/addlicense
 # renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
 GOLANGCI_LINT_VERSION ?= v2.8.0
 # renovate: datasource=github-releases depName=securego/gosec
-GOSEC_VERSION ?= v2.22.2
+GOSEC_VERSION ?= v2.22.11
 # renovate: datasource=go depName=github.com/google/addlicense
 GO_ADD_LICENSE_VERSION ?= v1.1.1
 
