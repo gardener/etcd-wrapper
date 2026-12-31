@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-semver/semver"
+
 	pb "go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/api/v3/membershippb"
 	"go.etcd.io/etcd/api/v3/mvccpb"
@@ -730,22 +731,22 @@ func (a *applierV3backend) LeaseCheckpoint(lc *pb.LeaseCheckpointRequest) (*pb.L
 
 func (a *applierV3backend) Alarm(ar *pb.AlarmRequest) (*pb.AlarmResponse, error) {
 	resp := &pb.AlarmResponse{}
-	oldCount := len(a.s.alarmStore.Get(ar.Alarm))
+	oldCount := len(a.s.alarmStore.Load().Get(ar.Alarm))
 
 	lg := a.s.Logger()
 	switch ar.Action {
 	case pb.AlarmRequest_GET:
-		resp.Alarms = a.s.alarmStore.Get(ar.Alarm)
+		resp.Alarms = a.s.alarmStore.Load().Get(ar.Alarm)
 	case pb.AlarmRequest_ACTIVATE:
 		if ar.Alarm == pb.AlarmType_NONE {
 			break
 		}
-		m := a.s.alarmStore.Activate(types.ID(ar.MemberID), ar.Alarm)
+		m := a.s.alarmStore.Load().Activate(types.ID(ar.MemberID), ar.Alarm)
 		if m == nil {
 			break
 		}
 		resp.Alarms = append(resp.Alarms, m)
-		activated := oldCount == 0 && len(a.s.alarmStore.Get(m.Alarm)) == 1
+		activated := oldCount == 0 && len(a.s.alarmStore.Load().Get(m.Alarm)) == 1
 		if !activated {
 			break
 		}
@@ -753,19 +754,19 @@ func (a *applierV3backend) Alarm(ar *pb.AlarmRequest) (*pb.AlarmResponse, error)
 		lg.Warn("alarm raised", zap.String("alarm", m.Alarm.String()), zap.String("from", types.ID(m.MemberID).String()))
 		switch m.Alarm {
 		case pb.AlarmType_CORRUPT:
-			a.s.applyV3 = newApplierV3Corrupt(a)
+			a.s.applyV3 = newApplierV3Corrupt(a.s.newApplierV3())
 		case pb.AlarmType_NOSPACE:
-			a.s.applyV3 = newApplierV3Capped(a)
+			a.s.applyV3 = newApplierV3Capped(a.s.newApplierV3())
 		default:
 			lg.Panic("unimplemented alarm activation", zap.String("alarm", fmt.Sprintf("%+v", m)))
 		}
 	case pb.AlarmRequest_DEACTIVATE:
-		m := a.s.alarmStore.Deactivate(types.ID(ar.MemberID), ar.Alarm)
+		m := a.s.alarmStore.Load().Deactivate(types.ID(ar.MemberID), ar.Alarm)
 		if m == nil {
 			break
 		}
 		resp.Alarms = append(resp.Alarms, m)
-		deactivated := oldCount > 0 && len(a.s.alarmStore.Get(ar.Alarm)) == 0
+		deactivated := oldCount > 0 && len(a.s.alarmStore.Load().Get(ar.Alarm)) == 0
 		if !deactivated {
 			break
 		}
@@ -1113,11 +1114,17 @@ func compareInt64(a, b int64) int {
 	}
 }
 
-// mkGteRange determines if the range end is a >= range. This works around grpc
-// sending empty byte strings as nil; >= is encoded in the range end as '\0'.
-// If it is a GTE range, then []byte{} is returned to indicate the empty byte
-// string (vs nil being no byte string).
+// mkGteRange turns the API range end into what MVCC expects.
+// An empty end means just the start key, so we return nil. We check the length
+// because the protobuf decoder can give us a non-nil empty slice when the
+// request explicitly includes an empty range end.
+//
+// A single zero byte means all keys from the start key on, so we return a
+// non-nil empty slice. We use any other end directly as the exclusive upper bound.
 func mkGteRange(rangeEnd []byte) []byte {
+	if len(rangeEnd) == 0 {
+		return nil
+	}
 	if len(rangeEnd) == 1 && rangeEnd[0] == 0 {
 		return []byte{}
 	}

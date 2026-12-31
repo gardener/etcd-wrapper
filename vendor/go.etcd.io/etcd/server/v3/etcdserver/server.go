@@ -114,7 +114,7 @@ var (
 	monitorVersionInterval = rafthttp.ConnWriteTimeout - time.Second
 
 	recommendedMaxRequestBytesString = humanize.Bytes(uint64(recommendedMaxRequestBytes))
-	storeMemberAttributeRegexp       = regexp.MustCompile(path.Join(membership.StoreMembersPrefix, "[[:xdigit:]]{1,16}", "attributes"))
+	StoreMemberAttributeRegexp       = regexp.MustCompile(path.Join(membership.StoreMembersPrefix, "[[:xdigit:]]{1,16}", "attributes"))
 )
 
 func init() {
@@ -265,7 +265,7 @@ type EtcdServer struct {
 	be         backend.Backend
 	beHooks    *backendHooks
 	authStore  auth.AuthStore
-	alarmStore *v3alarm.AlarmStore
+	alarmStore atomic.Pointer[v3alarm.AlarmStore]
 
 	stats  *stats.ServerStats
 	lstats *stats.LeaderStats
@@ -537,7 +537,11 @@ func NewServer(cfg config.ServerConfig) (srv *EtcdServer, err error) {
 		if !cfg.ForceNewCluster {
 			id, cl, n, s, w = restartNode(cfg, snapshot)
 		} else {
-			id, cl, n, s, w = restartAsStandaloneNode(cfg, snapshot, ci)
+			id, cl, n, s, w, err = restartAsStandaloneNode(cfg, snapshot, ci)
+			if err != nil {
+				be.Close()
+				return nil, err
+			}
 		}
 
 		cl.SetStore(st)
@@ -725,6 +729,10 @@ func assertNoV2StoreContent(lg *zap.Logger, st v2store.Store, deprecationStage c
 		return err
 	}
 	if metaOnly {
+		return nil
+	}
+	if deprecationStage == config.V2_DEPR_1_WRITE_ONLY_SKIP_CHECK {
+		lg.Warn("WARNING: --v2-deprecation=write-only-skip-check is enabled; v2 content detected, but validation check is being bypassed")
 		return nil
 	}
 	if deprecationStage.IsAtLeast(config.V2_DEPR_1_WRITE_ONLY) {
@@ -1233,6 +1241,13 @@ func (s *EtcdServer) ensureLeadership() bool {
 		return true
 	}
 
+	if newLeaderID := s.raftStatus().Lead; newLeaderID != uint64(s.ID()) {
+		lg.Warn("Current member isn't a leader, skip waiting for the read index",
+			zap.Uint64("local-member-id", uint64(s.ID())),
+			zap.Uint64("new-lead", newLeaderID))
+		return false
+	}
+
 	ctx, cancel := context.WithTimeout(s.ctx, s.Cfg.ReqTimeout())
 	defer cancel()
 	if err := s.linearizableReadNotify(ctx); err != nil {
@@ -1705,9 +1720,10 @@ func (s *EtcdServer) mayAddMember(memb membership.Member) error {
 		return ErrNotEnoughStartedMembers
 	}
 
-	if !isConnectedFullySince(s.r.transport, time.Now().Add(-HealthInterval), s.ID(), s.cluster.VotingMembers()) {
+	// Treat the new member as unavailable when checking quorum safety.
+	if !isConnectedToQuorumAfterAddingNewMemberSince(s.r.transport, time.Now().Add(-HealthInterval), s.ID(), s.cluster.VotingMembers()) {
 		lg.Warn(
-			"rejecting member add request; local member has not been connected to all peers, reconfigure breaks active quorum",
+			"rejecting member add request; local member has not been connected to majority peers, reconfigure breaks active quorum",
 			zap.String("local-member-id", s.ID().String()),
 			zap.String("requested-member-add", fmt.Sprintf("%+v", memb)),
 			zap.Error(ErrUnhealthy),
@@ -1938,6 +1954,19 @@ func (s *EtcdServer) UpdateMember(ctx context.Context, memb membership.Member) (
 		Context: b,
 	}
 	return s.configure(ctx, cc)
+}
+
+func (s *EtcdServer) MemberList(ctx context.Context, r *pb.MemberListRequest) ([]*membership.Member, error) {
+	if r.Linearizable {
+		if err := s.LinearizableReadNotify(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := s.requireAuthInfo(ctx); err != nil {
+		return nil, err
+	}
+	return s.cluster.Members(), nil
 }
 
 func (s *EtcdServer) setCommittedIndex(v uint64) {
@@ -2363,7 +2392,7 @@ func (s *EtcdServer) applyEntryNormal(e *raftpb.Entry) {
 		return
 	}
 
-	if ar.err != ErrNoSpace || len(s.alarmStore.Get(pb.AlarmType_NOSPACE)) > 0 {
+	if ar.err != ErrNoSpace || len(s.alarmStore.Load().Get(pb.AlarmType_NOSPACE)) > 0 {
 		s.w.Trigger(id, ar)
 		return
 	}
@@ -2871,7 +2900,7 @@ func (s *EtcdServer) restoreAlarms() error {
 	if err != nil {
 		return err
 	}
-	s.alarmStore = as
+	s.alarmStore.Store(as)
 	if len(as.Get(pb.AlarmType_NOSPACE)) > 0 {
 		s.applyV3 = newApplierV3Capped(s.applyV3)
 	}
@@ -2904,7 +2933,7 @@ func (s *EtcdServer) GoAttach(f func()) {
 }
 
 func (s *EtcdServer) Alarms() []*pb.AlarmMember {
-	return s.alarmStore.Get(pb.AlarmType_NONE)
+	return s.alarmStore.Load().Get(pb.AlarmType_NONE)
 }
 
 // IsLearner returns if the local member is raft learner
