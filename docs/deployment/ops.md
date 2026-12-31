@@ -10,14 +10,14 @@ The purpose of this document is to demonstrate a way to interact with etcd. This
 
 We propose to use an [Ephemeral container](https://kubernetes.io/docs/concepts/workloads/pods/ephemeral-containers/) as a debug container. Since `etcd-wrapper` does not have a shell, nor does it have any etcd cli tools in-built, a debug container helps to exec into a pod and perform operations. <br />A new container is added to the pod and this container can be exec'd into.
 
-The image to use for this container is the [ops-toolbelt](https://github.com/gardener/ops-toolbelt), a standard container image with pre-installed tools for troubleshooting issues on Gardener landscapes. It ships with `bash`, `curl`, `vim` and many other tools. `etcdctl` and `etcd-defrag` are installed on demand on first use (the `etcdctl` wrapper also auto-fills the TLS and endpoint flags). The image also contains an `etcd-wrapper`-aware cheatsheet script (see [below](#get-etcd-pki-resource-paths-and-common-commands)). Refer to the [ops-toolbelt README](https://github.com/gardener/ops-toolbelt#readme) for the available image locations, the full list of installed tools (`ghelp`), and further usage options.
+The image to use for this container is the [ops-toolbelt](https://github.com/gardener/ops-toolbelt), a standard container image with pre-installed tools for troubleshooting issues on Gardener landscapes. It ships with `bash`, `curl`, `vim` and many other tools. [etcdctl](https://etcd.io/docs/v3.5/dev-guide/interacting_v3/) and [etcd-defrag](https://github.com/ahrtr/etcd-defrag) are installed on demand on first use (the `etcdctl` wrapper also auto-fills the TLS and endpoint flags). The image also contains an `etcd-wrapper`-aware cheatsheet script (see [below](#get-etcd-pki-resource-paths-and-common-commands)). Refer to the [ops-toolbelt README](https://github.com/gardener/ops-toolbelt#readme) for the available image locations, the full list of installed tools (`ghelp`), and further usage options.
 
 ### Using the image
 
 > This step adds a new container to an already running pod. Make sure that an etcd pod is already running before you run this step.
 
 ```bash
-> kubectl debug -it etcd-test-0 --image=europe-docker.pkg.dev/gardener-project/releases/gardener/ops-toolbelt:latest --target=etcd
+> kubectl debug -it  <etcd-pod-name> --image=europe-docker.pkg.dev/gardener-project/releases/gardener/ops-toolbelt:latest --target=etcd
 ```
 
 Now you have a new container as a part of the pod. You can exec into this newly created container and freely run any bash command or any etcdctl command.
@@ -33,7 +33,7 @@ Since the ephemeral container runs as a non-root user (65532), the script is loc
 > /nonroot/hacks/print-etcd-cheatsheet
 ```
 
-The script assumes that both the `etcd-wrapper` and the `etcd-backup-restore` processes are running in the pod. Please refer to the [ops-toolbelt documentation](https://github.com/gardener/ops-toolbelt#readme) for further details on the script and its output.
+The script assumes that both the `etcd-wrapper` and the `etcd-backup-restore` container are running in the pod. Please refer to the [ops-toolbelt documentation](https://github.com/gardener/ops-toolbelt#readme) for further details on the script and its output.
 
 ### Work directory
 
